@@ -1,0 +1,39 @@
+name: Build release packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev
+      - name: Build and package
+        run: bash packaging/linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noiris-linux
+          path: dist/*
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress
+      - name: Build and package
+        shell: pwsh
+        run: pwsh -ExecutionPolicy Bypass -File packaging/windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noiris-windows
+          path: dist/*

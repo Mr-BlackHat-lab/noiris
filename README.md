@@ -97,6 +97,34 @@ Input decoding is handled by the `image` crate. The GUI file picker suggests PNG
 
 A `mono.ttf` font is embedded in the application for the default rendering style. A custom font can be selected with `--font /path/to/font.ttf` in CLI mode.
 
+## Build packages
+
+### Linux
+
+```bash
+bash packaging/linux/build.sh
+```
+
+This creates a portable `.tar.gz` archive and, on Debian or Ubuntu, a `.deb` package in `dist/`.
+
+For Arch Linux or CachyOS, use `packaging/linux/PKGBUILD` as a starting point for a local package build:
+
+```bash
+makepkg -si
+```
+
+### Windows
+
+Run in PowerShell:
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File packaging/windows/build.ps1
+```
+
+This always creates a portable `.zip`. If Inno Setup's `iscc.exe` is installed, it also creates a Windows installer in `dist/`.
+
+Release tags create Linux and Windows package artifacts through GitHub Actions.
+
 ## License
 
 Noiris is provided under the project's attribution license in [LICENSE](LICENSE). Any public or redistributable project that uses this software must credit the original author by name or link.
