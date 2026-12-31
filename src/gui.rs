@@ -17,7 +17,18 @@ pub fn run(font: FontVec) -> Result<()> {
     eframe::run_native(
         "Noiris",
         options,
-        Box::new(move |_cc| Ok(Box::new(AsciiApp::new(font)))),
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
+                style.visuals.window_corner_radius = egui::CornerRadius::same(12);
+                style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+                style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
+                style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
+                style.spacing.item_spacing = egui::vec2(8.0, 9.0);
+                style.spacing.button_padding = egui::vec2(12.0, 8.0);
+            });
+            Ok(Box::new(AsciiApp::new(font)))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("Failed to launch GUI: {e}"))
 }
@@ -30,6 +41,7 @@ struct AsciiApp {
     original_texture: Option<egui::TextureHandle>,
     rendered_image: Option<RgbImage>,
     ascii_texture: Option<egui::TextureHandle>,
+    logo_texture: Option<egui::TextureHandle>,
     opts: RenderOptions,
     quality: u8,
     show_original: bool,
@@ -48,6 +60,7 @@ impl AsciiApp {
             original_texture: None,
             rendered_image: None,
             ascii_texture: None,
+            logo_texture: None,
             opts: RenderOptions {
                 cols: 180,
                 font_size: 12.0,
@@ -139,6 +152,11 @@ impl AsciiApp {
             }
         }
     }
+
+    fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        let img = image::load_from_memory(include_bytes!("../assets/noiris.png")).ok()?;
+        Some(rgb_to_texture(ctx, "noiris_logo", &img.to_rgb8()))
+    }
 }
 
 fn rgb_to_texture(ctx: &egui::Context, name: &str, img: &RgbImage) -> egui::TextureHandle {
@@ -151,109 +169,157 @@ impl eframe::App for AsciiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        // Support dragging an image file directly onto the window
-        let dropped_path =
-            ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
+        if self.logo_texture.is_none() {
+            self.logo_texture = AsciiApp::load_logo(&ctx);
+        }
+
+        let dropped_path = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped_path {
             self.load_image(path, &ctx);
         }
-        // Left sidebar: file actions and live rendering controls
 
         egui::Panel::left("controls")
-            .default_size(290.0)
+            .resizable(true)
+            .default_size(300.0)
             .show(ui, |ui| {
-                ui.heading("Noiris");
-                ui.add_space(6.0);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(8.0);
 
-                if ui.button("Open Image...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-                        .pick_file()
-                    {
-                        self.load_image(path, &ctx);
+                    ui.horizontal(|ui| {
+                        if let Some(texture) = &self.logo_texture {
+                            ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(44.0, 44.0)));
+                        }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.heading(egui::RichText::new("Noiris").strong().size(21.0));
+                            ui.label(egui::RichText::new("Image to ASCII").color(ui.visuals().weak_text_color()));
+                        });
+                    });
+
+                    ui.add_space(14.0);
+
+                    let open = egui::Button::new(egui::RichText::new("Open image").strong())
+                        .min_size(egui::vec2(ui.available_width(), 38.0));
+                    if ui.add(open).clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+                            .pick_file()
+                        {
+                            self.load_image(path, &ctx);
+                        }
                     }
-                }
 
-                ui.separator();
+                    ui.add_space(10.0);
 
-                let mut changed = false;
-                changed |= ui
-                    .add(egui::Slider::new(&mut self.opts.cols, 40..=320).text("Columns"))
-                    .changed();
-                changed |= ui
-                    .add(egui::Slider::new(&mut self.opts.font_size, 6.0..=24.0).text("Font Size"))
-                    .changed();
-                changed |= ui
-                    .add(
-                        egui::Slider::new(&mut self.opts.smooth, 0.0..=3.0)
-                            .step_by(0.1)
-                            .text("Smoothing"),
-                    )
-                    .changed();
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new("Render").strong());
+                        ui.add_space(4.0);
 
-                ui.add_space(6.0);
-                changed |= ui
-                    .checkbox(&mut self.opts.dither, "Floyd-Steinberg Dithering")
-                    .changed();
-                changed |= ui
-                    .checkbox(&mut self.opts.simple, "Simple 10-char Ramp")
-                    .changed();
-                changed |= ui.checkbox(&mut self.opts.color, "Colorize").changed();
-                changed |= ui
-                    .checkbox(&mut self.opts.invert, "Light Mode (Invert)")
-                    .changed();
+                        let mut changed = false;
+                        changed |= ui
+                            .add(egui::Slider::new(&mut self.opts.cols, 40..=320).text("Columns"))
+                            .changed();
+                        changed |= ui
+                            .add(egui::Slider::new(&mut self.opts.font_size, 6.0..=24.0).text("Glyph size"))
+                            .changed();
+                        changed |= ui
+                            .add(
+                                egui::Slider::new(&mut self.opts.smooth, 0.0..=3.0)
+                                    .step_by(0.1)
+                                    .text("Smoothing"),
+                            )
+                            .changed();
 
-                if changed {
-                    self.dirty = true;
-                }
+                        if changed {
+                            self.dirty = true;
+                        }
+                    });
 
-                ui.separator();
-                ui.add(egui::Slider::new(&mut self.quality, 50..=100).text("JPEG Quality"));
-                ui.checkbox(&mut self.show_original, "Show Original Image");
+                    ui.add_space(8.0);
 
-                ui.separator();
-                let can_save = self.rendered_image.is_some();
-                if ui
-                    .add_enabled(can_save, egui::Button::new("Save Noiris Image..."))
-                    .clicked()
-                {
-                    self.save_dialog();
-                }
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new("Appearance").strong());
+                        ui.add_space(4.0);
 
-                ui.add_space(12.0);
-                if let Some(ref img) = self.rendered_image {
-                    ui.label(format!(
-                        "Output: {}x{} ({:.1} ms)",
-                        img.width(),
-                        img.height(),
-                        self.last_render_ms
-                    ));
-                }
-                ui.small(&self.status);
+                        let mut changed = false;
+                        changed |= ui.checkbox(&mut self.opts.dither, "Dithering").changed();
+                        changed |= ui.checkbox(&mut self.opts.simple, "Retro ramp").changed();
+                        changed |= ui.checkbox(&mut self.opts.color, "Preserve color").changed();
+                        changed |= ui.checkbox(&mut self.opts.invert, "Light mode").changed();
+
+                        if changed {
+                            self.dirty = true;
+                        }
+                    });
+
+                    ui.add_space(8.0);
+
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new("Export").strong());
+                        ui.add_space(4.0);
+                        ui.add(egui::Slider::new(&mut self.quality, 50..=100).text("JPEG quality"));
+                        ui.checkbox(&mut self.show_original, "Compare original");
+
+                        ui.add_space(6.0);
+                        let can_save = self.rendered_image.is_some();
+                        let save = egui::Button::new(egui::RichText::new("Save image").strong())
+                            .min_size(egui::vec2(ui.available_width(), 38.0));
+                        if ui.add_enabled(can_save, save).clicked() {
+                            self.save_dialog();
+                        }
+                    });
+
+                    ui.add_space(10.0);
+                    if let Some(ref img) = self.rendered_image {
+                        ui.label(egui::RichText::new(format!(
+                            "{} × {}  •  {:.1} ms",
+                            img.width(),
+                            img.height(),
+                            self.last_render_ms
+                        ))
+                        .color(ui.visuals().weak_text_color()));
+                    }
+                    ui.small(&self.status);
+                });
             });
 
-        // Re-render only when an image was loaded or a control changed
         if self.dirty {
             self.re_render(&ctx);
         }
 
-        // Main preview canvas
         egui::CentralPanel::default().show(ui, |ui| {
-            let active_tex = if self.show_original {
-                self.original_texture.as_ref()
-            } else {
-                self.ascii_texture.as_ref()
-            };
+            let available = ui.available_rect_before_wrap();
+            egui::Frame::central_panel(ui.style())
+                .fill(ui.visuals().extreme_bg_color)
+                .corner_radius(12)
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_min_size(available.size());
 
-            if let Some(tex) = active_tex {
-                ui.centered_and_justified(|ui| {
-                    ui.add(egui::Image::from_texture(tex).max_size(ui.available_size()));
+                    let active_tex = if self.show_original {
+                        self.original_texture.as_ref()
+                    } else {
+                        self.ascii_texture.as_ref()
+                    };
+
+                    if let Some(tex) = active_tex {
+                        ui.centered_and_justified(|ui| {
+                            ui.add(egui::Image::from_texture(tex).fit_to_fraction(egui::vec2(1.0, 1.0)));
+                        });
+                    } else {
+                        ui.centered_and_justified(|ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(8.0);
+                                ui.heading(egui::RichText::new("Drop an image here").size(20.0));
+                                ui.label(egui::RichText::new("or choose Open image to begin")
+                                    .color(ui.visuals().weak_text_color()));
+                            });
+                        });
+                    }
                 });
-            } else {
-                ui.centered_and_justified(|ui| {
-                    ui.heading("Drop an image here or click \"Open Image...\"");
-                });
-            }
         });
     }
 }
